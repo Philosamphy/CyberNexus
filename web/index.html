@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wazuh JSON Test Console</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #0b0f19;
+        --card: rgba(255, 255, 255, 0.06);
+        --border: rgba(255, 255, 255, 0.14);
+        --text: rgba(255, 255, 255, 0.92);
+        --muted: rgba(255, 255, 255, 0.65);
+        --accent: #7c5cff;
+        --bad: #ff5c7a;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f7f8fb;
+          --card: rgba(0, 0, 0, 0.04);
+          --border: rgba(0, 0, 0, 0.12);
+          --text: rgba(0, 0, 0, 0.88);
+          --muted: rgba(0, 0, 0, 0.6);
+          --accent: #5b4bff;
+          --bad: #d3002f;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji",
+          "Segoe UI Emoji";
+        background: var(--bg);
+        color: var(--text);
+      }
+      .wrap {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 20px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-bottom: 16px;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0;
+        letter-spacing: 0.2px;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 900px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+      .card {
+        border: 1px solid var(--border);
+        background: var(--card);
+        border-radius: 12px;
+        padding: 12px;
+        overflow: hidden;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-bottom: 10px;
+      }
+      button {
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--text);
+        padding: 8px 10px;
+        border-radius: 10px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      button.primary {
+        border-color: rgba(124, 92, 255, 0.55);
+        background: rgba(124, 92, 255, 0.16);
+      }
+      button:disabled { opacity: 0.6; cursor: not-allowed; }
+      .status {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .status.bad { color: var(--bad); }
+      textarea, pre {
+        width: 100%;
+        border: 1px solid var(--border);
+        background: rgba(0,0,0,0.14);
+        color: var(--text);
+        border-radius: 10px;
+        padding: 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        font-size: 12px;
+        line-height: 1.4;
+        outline: none;
+      }
+      textarea { min-height: 520px; resize: vertical; }
+      pre { min-height: 520px; margin: 0; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+      .pill {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        padding: 4px 8px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <h1>Wazuh JSON Test Console</h1>
+          <div class="hint">Paste Wazuh alert JSON on the left, then click "Analyze" to call <code>/analyze</code>.</div>
+        </div>
+        <div class="pill">
+          <span>API:</span>
+          <code id="apiBase"></code>
+        </div>
+      </header>
+
+      <div class="grid">
+        <div class="card">
+          <div class="row">
+            <button class="primary" id="btnAnalyze">Analyze</button>
+            <button id="btnFormat">Format JSON</button>
+            <button id="btnSample">Load Sample</button>
+            <label class="pill" for="mode">
+              Mode
+              <select id="mode">
+                <option value="fast" selected>fast (recommended)</option>
+                <option value="full">full (complete)</option>
+              </select>
+            </label>
+            <span class="status" id="statusLeft"></span>
+          </div>
+          <textarea id="input" spellcheck="false"></textarea>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <button id="btnCopy">Copy Result</button>
+            <span class="status" id="statusRight"></span>
+          </div>
+          <pre id="output">{}</pre>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const apiBase = window.location.origin;
+      document.getElementById("apiBase").textContent = apiBase;
+
+      const elInput = document.getElementById("input");
+      const elOutput = document.getElementById("output");
+      const elStatusLeft = document.getElementById("statusLeft");
+      const elStatusRight = document.getElementById("statusRight");
+      const btnAnalyze = document.getElementById("btnAnalyze");
+      const elMode = document.getElementById("mode");
+
+      function setStatus(el, msg, bad=false) {
+        el.textContent = msg || "";
+        el.classList.toggle("bad", !!bad);
+      }
+
+      function pretty(obj) {
+        return JSON.stringify(obj, null, 2);
+      }
+
+      function buildPayload(raw) {
+        // Supports two input styles:
+        // A) Single Wazuh alert object
+        // B) Full payload: {source, alerts:[...]}
+        if (raw && typeof raw === "object" && Array.isArray(raw.alerts)) {
+          return { ...raw, mode: raw.mode || elMode.value };
+        }
+        return { source: "wazuh", mode: elMode.value, alerts: [raw] };
+      }
+
+      document.getElementById("btnSample").addEventListener("click", () => {
+        const sample = {
+          timestamp: "2026-05-04T21:12:33Z",
+          agent: { id: "001", name: "web-server-1" },
+          rule: { id: "100001", level: 10, description: "Suspicious command execution" },
+          data: { srcip: "10.10.10.5", command: "powershell -enc ..." }
+        };
+        elInput.value = pretty(sample);
+        setStatus(elStatusLeft, "Sample loaded.");
+      });
+
+      document.getElementById("btnFormat").addEventListener("click", () => {
+        try {
+          const raw = JSON.parse(elInput.value);
+          elInput.value = pretty(raw);
+          setStatus(elStatusLeft, "Formatted.");
+        } catch (e) {
+          setStatus(elStatusLeft, "JSON parse failed: please check brackets/commas/quotes.", true);
+        }
+      });
+
+      document.getElementById("btnCopy").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(elOutput.textContent || "");
+          setStatus(elStatusRight, "Copied.");
+        } catch (e) {
+          setStatus(elStatusRight, "Copy failed: please copy manually.", true);
+        }
+      });
+
+      async function analyze() {
+        setStatus(elStatusLeft, "");
+        setStatus(elStatusRight, "");
+        btnAnalyze.disabled = true;
+        btnAnalyze.textContent = "Analyzing...";
+
+        try {
+          const raw = JSON.parse(elInput.value);
+          const payload = buildPayload(raw);
+
+          const res = await fetch(`${apiBase}/analyze`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+
+          const text = await res.text();
+          let data;
+          try { data = JSON.parse(text); } catch { data = { raw: text }; }
+
+          elOutput.textContent = pretty(data);
+          if (!res.ok) {
+            setStatus(elStatusRight, `HTTP ${res.status}: request failed.`, true);
+          } else {
+            setStatus(elStatusRight, "Done.");
+          }
+        } catch (e) {
+          setStatus(elStatusLeft, "JSON parse failed: please check input.", true);
+        } finally {
+          btnAnalyze.disabled = false;
+          btnAnalyze.textContent = "Analyze";
+        }
+      }
+
+      btnAnalyze.addEventListener("click", analyze);
+    </script>
+  </body>
+</html>
